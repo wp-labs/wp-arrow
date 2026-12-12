@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-12
+
+### Fixed
+
+- 带偏移的时间值（`wp-model-core` 0.10.3 起 `Value::Time` 携带 `offset`）在时间列读写时按真实瞬间转换，
+  不再把墙钟直接当作 UTC；无偏移的值保持原有行为（按 UTC 写入）。
+
+### Changed
+
+- 需要 `wp-model-core >= 0.10.3`。从 Arrow 时间列读回的值带 `+00:00` 偏移（列本身只保存瞬间）。
+
 ## [0.4.2] - 2026-09-19
 
 ### Added

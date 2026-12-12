@@ -221,7 +221,8 @@ fn build_time_column(fd: &FieldDef, records: &[DataRecord]) -> Result<ArrayRef, 
                 handle_null(&mut builder, fd, |b| b.append_null())?;
             }
             Some(Value::Time(ndt)) => {
-                let nanos = ndt.and_utc().timestamp_nanos_opt().ok_or_else(|| {
+                let instant = ndt.to_utc().unwrap_or_else(|| ndt.naive().and_utc());
+                let nanos = instant.timestamp_nanos_opt().ok_or_else(|| {
                     WpArrowError::TimestampOverflow {
                         field_name: fd.name.clone(),
                     }
@@ -458,7 +459,8 @@ fn build_list_time(fd: &FieldDef, records: &[DataRecord]) -> Result<ArrayRef, Wp
                 for item in items {
                     match item.get_value() {
                         Value::Time(ndt) => {
-                            let nanos = ndt.and_utc().timestamp_nanos_opt().ok_or_else(|| {
+                            let instant = ndt.to_utc().unwrap_or_else(|| ndt.naive().and_utc());
+                            let nanos = instant.timestamp_nanos_opt().ok_or_else(|| {
                                 WpArrowError::TimestampOverflow {
                                     field_name: fd.name.clone(),
                                 }
@@ -595,7 +597,7 @@ fn extract_value(
                 })?;
             let nanos = arr.value(row_idx);
             let ndt = DateTime::from_timestamp_nanos(nanos).naive_utc();
-            Ok(Value::Time(ndt))
+            Ok(Value::Time(ndt.and_utc().into()))
         }
         WpDataType::Ip => {
             let arr = col
@@ -980,7 +982,31 @@ mod tests {
         let batch = records_to_batch(&records_in, &fds).unwrap();
         let records_out = batch_to_records(&batch, &fds).unwrap();
 
-        assert_eq!(records_out[0].get_value("ts"), Some(&Value::Time(ndt)));
+        assert_eq!(
+            records_out[0].get_value("ts"),
+            Some(&Value::Time(ndt.and_utc().into()))
+        );
+    }
+
+    #[test]
+    fn b2r_timestamp_preserves_instant_for_offset_values() {
+        let fds = vec![FieldDef::new("ts", WpDataType::Time)];
+        let naive =
+            NaiveDateTime::parse_from_str("2026-11-27 14:04:00", "%Y-%m-%d %H:%M:%S").unwrap();
+        let anchored = wp_model_core::model::DateTimeValue::with_offset(
+            naive,
+            chrono::FixedOffset::east_opt(8 * 3600).unwrap(),
+        );
+        let records_in = vec![make_record(vec![Field::from_time("ts", anchored)])];
+        let batch = records_to_batch(&records_in, &fds).unwrap();
+        let records_out = batch_to_records(&batch, &fds).unwrap();
+
+        let Value::Time(out) = records_out[0].get_value("ts").expect("ts") else {
+            panic!("ts should be Time")
+        };
+        // 列里只存瞬间：14:04+08:00 读回为 06:04Z，但 unix millis 必须一致
+        assert_eq!(out.naive().to_string(), "2026-11-27 06:04:00");
+        assert_eq!(out.unix_millis(), Some(1_795_759_440_000));
     }
 
     #[test]
@@ -1116,7 +1142,10 @@ mod tests {
             Some(&Value::Float(9.876))
         );
         assert_eq!(records_out[0].get_value("bool"), Some(&Value::Bool(true)));
-        assert_eq!(records_out[0].get_value("time"), Some(&Value::Time(ndt)));
+        assert_eq!(
+            records_out[0].get_value("time"),
+            Some(&Value::Time(ndt.and_utc().into()))
+        );
         assert_eq!(records_out[0].get_value("ip"), Some(&Value::IpAddr(ip)));
         assert_eq!(
             records_out[0].get_value("hex"),

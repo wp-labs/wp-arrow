@@ -227,7 +227,11 @@ fn parse_float(v: &Value) -> Option<f64> {
 
 fn parse_timestamp_ns(v: &Value) -> Option<i64> {
     match v {
-        Value::Time(t) => Some(t.and_utc().timestamp_nanos_opt()?),
+        Value::Time(t) => Some(
+            t.to_utc()
+                .unwrap_or_else(|| t.naive().and_utc())
+                .timestamp_nanos_opt()?,
+        ),
         // 整数时间戳按**毫秒**解读（与移植前的 sink 口径一致）
         Value::Int(d) => d.checked_mul(1_000_000),
         Value::Chars(s) => chrono::DateTime::parse_from_rfc3339(s)
